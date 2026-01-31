@@ -1,0 +1,50 @@
+\documentclass[12pt]{article}
+
+% Basic formatting packages
+\usepackage[letterpaper, margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\pagestyle{plain} 
+
+\begin{document}
+
+\begin{center}
+    \Large\textbf{List of Figure Captions}
+\end{center}
+
+\vspace{1em}
+
+% --- CAPTION 1 ---
+\noindent \textbf{Figure 1:} Procedure for estimating the relative orientation of two segments, $\mathbf{R}^{JK}$ using traditional global (left) and relative (right) Kalman filters. Global reference W, sensor J, and sensor K make measurements for the specified sensors. Then, sensor measurements are aligned in the specified filter to generate a global or relative orientation estimate. Relative orientation $\mathbf{R}^{JK}$ is estimated from the global orientation estimates, if necessary.
+
+\vspace{1.5em} % Space between captions
+
+% --- CAPTION 2 ---
+\noindent \textbf{Figure 2:} Median 3D Joint Angle RMSE Magnitude for the four tested methods: extended Kalman filter (EKF), magnetometer-free relative filter (Mag Off), magnetometer-on relative filter (Mag On) and adaptive magnetometer relative filter (MAJIC). Box plot height is equal to inter-quartile range with outliers defined as values exceeding 1.5 times the inter-quartile range. Statistically significant differences in RMSEs during a paired test are marked with an asterisk.
+
+\vspace{1.5em}
+
+% --- CAPTION 3 ---
+\noindent \textbf{Figure 3:} Median 3D joint angle RMSE per joint for each method. Methods which are significantly different from the best performing method at each joint are marked with an asterisk.
+
+\vspace{1.5em}
+
+% --- CAPTION 4 ---
+\noindent \textbf{Figure 4:} Mean and standard deviation of magnetometer and accelerometer reading magnitudes for each segment expressed in the global frame. Ideally, magnetic north and gravity would be vectors with a constant magnitude with no standard deviation at all segments. Both mean and standard deviation for all sensors increases in the more distal segments.
+
+\vspace{1.5em}
+
+% --- CAPTION 5 ---
+\noindent \textbf{Figure 5:} Median and inter-quartile range of observability for each joint, calculated from each segment. The applied threshold value of 150 is visualized as a red line.
+
+\vspace{1.5em}
+
+% --- CAPTION 6 ---
+\noindent \textbf{Supplementary Figure 6:} Median and quartiles for additional tested methods, including 2 Complementary filters (Mahony et al. (2008) and Madgwick et al. (2011)) and the MAJIC filter without the projection of the acceleration. Statistically significant differences of each method compared to MAJIC are marked with an asterisk.
+
+\vspace{1.5em}
+
+% --- CAPTION 7 ---
+
+\noindent \textbf{Supplementary Figure 7:} Median 3D joint angle RMSE per joint for each method presented. Methods which are significantly different from MAJIC are marked with an asterisk.
+
+\end{document}

@@ -1,0 +1,440 @@
+\documentclass[review, authoryear]{elsarticle}
+\usepackage{lineno}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{siunitx}
+\usepackage{upgreek}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{xcolor}
+\biboptions{sort}
+\bibliographystyle{elsarticle-harv}
+
+
+\begin{document}
+
+\linenumbers
+\section{Introduction}
+
+Long-duration, out-of-lab motion capture is critical for bringing biomechanical insights into real-world applications such as fall prevention, personalized training, and assistive device control. At present, IMUs are the most practical and commercially available solution for real-time motion sensing in real world settings. Cameras offer one alternative, but restrict capture volume and introduce privacy issues \citep{shin_wham_2024, uhlrich_opencap_2023, wang_ego4o_nodate}. New sensing modalities, such as Wi-Fi-based motion reconstruction and wearable flexible sensors, remain in early development \citep{mishra_wearable_2021, li_flexible_2015}. While IMUs show promise for a variety of applications \citep{capecci_telerehabilitation_2023, porciuncula_wearable_2018, bonanno_use_2025, subramaniam_wearable_2022, weizman_recent_2022, oh_performance_2025, velez-guerrero_design_2021, arlotti_benefits_2022}, the accuracy of these systems is lower than optical motion capture, with errors of 5° to 10° per joint axis \citep{al_borno_opensense_2022, fang_conversion_2023}. Reducing the accuracy gap between in-lab and out-of-lab motion capture would increase confidence for real-world applications, while also unlocking wider scale data collection for machine learning and other data driven methods.
+
+The traditional method for estimating a joint angle with IMUs involves estimating the global orientation of each segment and subsequently calculating the relative orientations between them \citep{picerno_25_2017, al_borno_opensense_2022, cereatti_isb_2024, sabatini_estimating_2011}. Sensor fusion algorithms estimate global orientation by integrating gyroscope readings over time, then applying a correction based on a measured acceleration (assumed to be gravity) and magnetic field reading (assumed to be magnetic north) to mitigate drift \citep{kok_using_2017, mahony_nonlinear_2008, madgwick_estimation_2011, vitali_robust_2021}. The accuracy of methods based on global orientation suffers both in and out of laboratory settings due to violations of these two key assumptions. 
+
+First, magnetometers measure the local magnetic field, which is easily distorted by ferrous materials or electronics, invalidating the "magnetic north" assumption \citep{de_vries_magnetic_2009, hanley_impact_2021, marciano_discriminating_2025, ouyang_analysis_2022}. These distortions are frequently non-linear, further violating the assumption that the field is constant over time and uniform in space. To address the violation of the magnetic field being constant over time, some methods adaptively omit the magnetometer based on variance over time \citep{vitali_robust_2021, laidig_vqf_2023}. However, these filters do not address the variance of magnetic distortion in space and struggle to reconcile the magnetic fields at different body segments into a single global magnetic north, two common challenges when using IMUs for biomechanics applications.
+
+Second, human motion often involves significant linear accelerations, invalidating the "gravity-only" accelerometer assumption. Methods developed for joints with a single degree of freedom \citep{dejnabadi_new_2005} and with three degrees of freedom \citep{weygers_drift-free_2020} replace the assumption of a shared "gravity" with the assumption of a shared acceleration at the joint center, estimated from each segment using rigid body dynamics. This class of filters directly computes relative orientations, without estimating the global orientation or using global references. These latter methods exclusively use gyroscopes and accelerometers, removing the magnetometer altogether. Without an additional reference, like magnetic north, the relative orientation is ambiguous about the axis defined by the acceleration, similar to the ambiguous heading associated with using only gravity to define a global orientation. Due to this ambiguity, magnetometer-free methods can suffer from drift. For motions where the acceleration changes direction, the drift error is drastically reduced, as observations of acceleration at the joint center over time can be considered distinct sensors to disambiguate the rotation. However, when the accelerations at the joint center are small---such as when the body segment is not moving---or always in the same direction, drift cannot be mitigated \citep{kok_observability_2022}.
+
+We built on the work of \citet{weygers_drift-free_2020} to develop and share the Magnetic Field and Acceleration at Inertial Joint Center (MAJIC) filter that leverages magnetic field and acceleration at the joint center to directly estimate the relative orientation of two segments. In this way, the MAJIC filter aims to address two types of error: global methods' error due to magnetic distortion in space and magnetometer-free methods' error due to drift. Rather than assuming the magnetometer represents a uniform magnetic north, we only assume that it represents the magnetic field at the joint center, and that the field gradient across the joint is negligible. This localized assumption allows us to exploit the magnetometer for drift correction without needing to reconcile distortions at the whole body scale. Furthermore, MAJIC adaptively includes this magnetic field data only when the relative orientation is not fully determined by acceleration alone. We evaluated our proposed algorithm, along with a traditional global filter and a magnetometer-free relative filter, on the dataset from \citet{al_borno_opensense_2022}, which includes optical motion capture and IMU readings for the trunk and lower extremities on 11 participants who each performed 20 minutes of ambulation tasks. To support reproducibility and widespread access, we provide an open-source implementation of all presented methods along with the dataset used for evaluation.
+
+\section{Methods}
+\subsection{The MAJIC Filter}
+We developed the \textbf{MAJIC filter}, an error-state, relative orientation Kalman filter that directly estimates the relative orientation $\mathbf{R}^{JK}$, for segments $J$ and $K$ connected by a ball joint, from the shared acceleration $\mathbf{\hat{a}}$ and magnetic field $\mathbf{\hat{b}}$, where the hat ( $\hat{ }$ ) designates the virtual sensor reading estimated at the joint center.
+
+To construct a relative orientation using the MAJIC filter, we use a set of $N$ sensors on segments $J$ and $K$ to collect measurements $\mathbf{y}^J_{1 ... N}$ and $\mathbf{y}^K_{1...N}$. Frequently, the set of $N$ sensors consists of accelerometers and magnetometers, but this notation allows for other sensor modalities as well. We use the set of sensor readings to estimate virtual sensor readings at the joint center, $\mathbf{\hat{y}}^J_{1...N}$ and  $\mathbf{\hat{y}}^K_{1...N}$. These virtual sensor readings at the joint center, which we assume to be equal but observed in different sensor frames, are aligned using sensor fusion to directly estimate the relative orientation $\mathbf{R}^{JK}$ (Figure \ref{fig:rel_method}  (right)). This differs from the traditional global orientation filter, which aligns sensor readings to global references, usually gravity and magnetic north, to create global orientations $\mathbf{R}^{WJ}$ and $\mathbf{R}^{WK}$ (Figure \ref{fig:rel_method}) (left); the global orientations are then combined to form the relative orientation $\mathbf{R}^{JK}$. The traditional approach carries error from the global orientation estimate into the final relative orientation, since the sensors measure linear acceleration instead of only gravity and a potentially distorted local field instead of the magnetic north. By avoiding the global references, relative filters avoid this error.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\columnwidth]{Figure_1.pdf}
+    \caption{Procedure for estimating the relative orientation of two segments, $\mathbf{R}^{JK}$ using traditional global (left) and relative (right) Kalman filters. Global reference W, sensor J, and sensor K make measurements for the specified sensors. Then, sensor measurements are aligned in the specified filter to generate a global or relative orientation estimate. Relative orientation $\mathbf{R}^{JK}$ is estimated from the global orientation estimates, if necessary.}
+    \label{fig:rel_method}
+\end{figure}
+
+More specifically, the MAJIC filter estimates $\mathbf{R}^{JK}$, the relative orientation of two segments, in two steps: a prediction step using gyroscopes and an update step using acceleration and magnetic field at the joint center. During the prediction step, the segment orientations $\tilde{\mathbf{R}}^{WJ}$ and $\tilde{\mathbf{R}}^{WK}$ are estimated from previous orientation estimates and the measured angular velocity from the gyroscopes \citep{weygers_drift-free_2020}. Then, during the update step, we estimate the error in the predicted orientations, denoted $\mathbf{\eta}^J$ and $\mathbf{\eta}^K$, from  $\mathbf{\hat{y}}^J_{1...N}$ and $\mathbf{\hat{y}}^K_{1...N}$, measurements of the same values at the joint center in different reference frames. Given predicted orientations $\tilde{\mathbf{R}}^{WJ}$ and $\tilde{\mathbf{R}}^{WK}$, nominal errors $\mathbf{\eta}^J$ and $\mathbf{\eta}^K$ and sensor readings $\mathbf{\hat{y}}^J_{1...N}$ and $\mathbf{\hat{y}}^K_{1...N}$, we form the following expression
+
+\begin{equation}
+\tilde{\mathbf{R}}^{WJ}(\mathbf{I}_3 + [\mathbf{\eta}^J \times]) \mathbf{\hat{y}}_{1...N}^J - \tilde{\mathbf{R}}^{WK}(\mathbf{I}_3 + [\mathbf{\eta}^K \times]) \mathbf{\hat{y}}_{1...N}^K\approx\mathbf{0}
+\label{meas_model_exp}
+\end{equation}
+ We use this expression to define the implicit measurement model for state $\mathbf{x}$ and measurements $\mathbf{z}$ as
+\begin{equation}
+\mathbf{h}(\mathbf{x},\mathbf{z})=\mathbf{h}([\eta^J, \eta^K],[\mathbf{\hat{y}}^J_{1...N},\mathbf{\hat{y}}^K_{1...N}])=\tilde{\mathbf{R}}^{WJ}(\mathbf{I}_3 + [\mathbf{\eta}^J \times]) \mathbf{\hat{y}}^J_{1...N} - \tilde{\mathbf{R}}^{WK}(\mathbf{I}_3 + [\mathbf{\eta}^K \times]) \mathbf{\hat{y}}^K_{1...N}
+\label{meas_model_implicit}
+\end{equation}
+After the prediction step, $\mathbf{\eta}^J$ and $\mathbf{\eta}^K$ reset to zero, and the measurement model becomes 
+\begin{equation}
+\mathbf{\tilde{h}}=\mathbf{h}([\mathbf{0},\mathbf{0}],[\mathbf{\hat{y}}^J_{1...N}, \mathbf{\hat{y}}^K_{1...N}])=\tilde{\mathbf{R}}^{WJ} \mathbf{\hat{y}}^J_{1...N} - \tilde{\mathbf{R}}^{WK} \mathbf{\hat{y}}^K_{1...N}
+\label{meas_model_simple}
+\end{equation}
+To estimate the update for $\eta^J$ and $\eta^K$ from the error in the measurement model $\mathbf{\tilde{h}}$, we form the Jacobian of the measurement model with respect to the state [$\eta^J$, $\eta^K$],
+\begin{equation}
+    \mathbf{H} = \frac{\partial\mathbf{h}}{\partial{[\eta^J, \eta^K]}} = \begin{bmatrix}
+\tilde{\mathbf{R}}^{WJ}[\mathbf{\hat{y}}^J_1 \times] & -\tilde{\mathbf{R}}^{WK}[\mathbf{\hat{y}}^K_1 \times] \\
+... & ...\\
+\tilde{\mathbf{R}}^{WJ}[\mathbf{\hat{y}}^J_N \times] & -\tilde{\mathbf{R}}^{WK}[\mathbf{\hat{y}}^K_N \times]
+
+\end{bmatrix}
+\label{h_matrix}
+\end{equation}
+Using the evaluated measurement error $\mathbf{\tilde{h}}$ from equation \ref{meas_model_simple} and the measurement update Jacobian $\mathbf{H}$ from equation \ref{h_matrix}, we then estimate the near-optimal error state to be
+\begin{equation}
+[\eta^J, \eta^K]=\mathbf{K} * \mathbf{\tilde{h}}([\mathbf{0},\mathbf{0}],[\mathbf{\hat{y}}^J_{1...N}, \mathbf{\hat{y}}^K_{1...N}])
+\label{update_eqn}
+\end{equation}
+where $\mathbf{K}$ is the Kalman gain defined by
+\begin{equation}
+\mathbf{K}=\mathbf{PH^T(HPH^T+R)^{-1}}
+\label{kalman_gain_eqn}
+\end{equation}
+with covariance of the state $\mathbf{P}$, covariance of the sensor readings $\mathbf{R}$, and the measurement update matrix $\mathbf{H}$.
+
+In the literature, acceleration is the only sensor reading that has been used to perform the update step in this form of Kalman filter, applying rigid body dynamics to estimate the acceleration at the joint center $\mathbf{\hat{a}}$ from a measured acceleration $\mathbf{a}$ at a known offset \citep{weygers_inertial_2020}. However, when only using one sensor for $\mathbf{\hat{y}}$, $\mathbf{H}$ is not a full rank matrix, and the update step is under-determined. While time continuity can constrain some of the ambiguity in the estimate, there are certain motions during which the acceleration information is insufficient to observe or unambiguously define the 3D relative orientation. The observability ($o^J$) of a relative orientation, or the extent to which the acceleration measurement is sufficient to fully describe the relative orientation of two bodies, is defined 
+\begin{equation}
+o^J = \lvert \lvert \mathbf{\hat{a}}^J \times (\frac{^Jd\mathbf{\hat{a}}^J}{dt} + \omega_J \times \mathbf{\hat{a}}^J)\rvert \rvert_2
+\label{obs_eq}
+\end{equation}
+where $\mathbf{\hat{a}}^J$ is the acceleration at the joint center estimated from sensors on segment $J$, $\omega_J$ is the measured angular velocity, and $\frac{^Jd\mathbf{\hat{a}}^J}{dt}$ is the derivative of the acceleration at the joint center, all taken and expressed in the local frame $J$ \citep{kok_observability_2022}. For a given joint, each segment produces an independent estimate of observability. Thus, we define the overall observability as the minimum of all the segment observability estimates.
+
+When the observability of the joint drops below a threshold, we use both the acceleration at the joint center $\mathbf{\hat{a}}$ and an estimate of the magnetic field at the joint center $\mathbf{\hat{b}}$ as our set of sensors to make $\mathbf{H}$ full rank and fully constrain the relative orientation. The threshold used in our implementation is set to 150 $\frac{m^2}{s^5}$, the approximate lower bound for observability at the knee during motion in data from \citet{kok_observability_2022}. In this implementation, we assume the magnetic field is constant along the joint center projection, such that $\mathbf{b}=\mathbf{\hat{b}}$ for any given magnetometer. This is more dynamic than the assumption that the magnetic field is constant for all sensors, as discrepancies are resolved between adjacent segments rather than between all sensors on the body.
+
+\subsection{Evaluation}
+We evaluated the MAJIC filter using paired optical motion capture and inertial measurement unit data published by  \citet{al_borno_opensense_2022}. This dataset includes IMU and optical markers on the torso, pelvis, thighs, shanks, and feet of 11 participants performing 10 minutes of walking and 10 minutes of other ambulation tasks.
+We computed segment-to-segment 3D relative orientations for the lumbar joint, hips, knees and ankles as angle axis rotations from between two segments. We constructed the offset from each sensor to the joint center using optical motion capture. We constructed the relative rotations from marker data and from IMU data with the following sensor fusion filters:
+\begin{itemize}
+    \item \textbf{Extended Kalman Filter (EKF)}: a traditional Kalman filter for the global orientation of each segment independently. Relative orientations are then constructed by multiplying the global orientations of the corresponding segments (see Figure \ref{fig:rel_method}, left).
+    \item \textbf{Magnetometer-Off Relative Kalman Filter (Mag Off)}: this filter is an implementation of the one presented by \citet{weygers_drift-free_2020}.
+    \item \textbf{Magnetometer-On Relative Kalman Filter (Mag On)}: the proposed filter, with the naive inclusion of the magnetometer.
+    \item \textbf{Magnetometer Adaptive Relative Kalman Filter (MAJIC)}: the proposed MAJIC filter, with an adaptive magnetometer based on the observability of the joint orientation.
+\end{itemize}
+Additional comparisons to other standard filters can be found in the Supplementary Materials \citep{sabatini_estimating_2011, madgwick_estimation_2011, mahony_nonlinear_2008}. The dataset and code implementation for this project can be found at \url{https://github.com/osskov/MAJIC_mocap/}.
+
+We report the root mean squared error (RMSE) and Pearson correlation for each IMU method compared to the matched optical motion capture reference, pooled for each data capture (participant, joint, and trial). Pearson's correlations are measured between the marker-based data and each IMU filter for each column of the relative orientation, expressed in angle-axis representation. Root mean squared error is similarly measured as the magnitude of the rotation difference between the marker-based orientation and the IMU-filter-based orientation, expressed in angle-axis representation. These errors represent a total 3D joint angle error, rather than separate sagittal, frontal and transverse angle errors, to comprehensively describe the total relative orientation error. To compare performance across the different estimation methods, we conducted a non-parametric repeated-measures analysis. We first used the Friedman test to determine overall significant differences between methods for RMSE, with each unique combination of participant, trial, and joint axis treated as a block. If a significant overall effect was detected ($p<0.05$), we performed pairwise post hoc comparisons using the Wilcoxon signed rank test. To control for the family-wise error rate associated with multiple comparisons, all p-values from these pairwise tests were adjusted using the Holm-Bonferroni correction. A significance level of $\alpha=0.05$ was used for all analyses.
+
+\section{Results}
+The MAJIC filter had the smallest median RMSE over all movement trials (7.07°), outperforming the Extended Kalman Filter (9.28°, $p=5.22e^{-12}$), Magnetometer On (7.35°, $p=1.44e^{-9}$), and Magnetometer Off (7.48, $p=9.02e^{-2}$) algorithms. All methods produced median RMSEs under 10°.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\linewidth]{Figure_2.pdf}
+    \caption{Median 3D Joint Angle RMSE Magnitude for the four tested methods: extended Kalman filter (EKF), magnetometer-free relative filter (Mag Off), magnetometer-on relative filter (Mag On) and adaptive magnetometer relative filter (MAJIC). Box plot height is equal to inter-quartile range with outliers defined as values exceeding 1.5 times the inter-quartile range. Statistically significant differences in RMSEs during a paired test are marked with an asterisk.}
+    \label{fig:overall_bar}
+\end{figure}
+
+The MAJIC filter had the smallest range in median RMSE across all joints (5.53° to 11.41°) compared to EKF (6.35° to 22.82°), Magnetometer Off (4.93° to 20.46°) and Magnetometer On (5.55° to 13.21°) (Figure \ref{fig:per_joint_RMSE}. In addition to difference in range of RMSE across joints, the distribution of RMSE across joints differed by method. The Magnetometer Off had the largest median RMSE at the lumbar joint and the smallest at the ankle joint. The EKF, Magnetometer On, and MAJIC filter had largest error at the ankle joint, and smallest error at the lumbar joint. The MAJIC filter had a median RMSE that was as small or smaller than EKF and Magnetometer Off for all joints except the ankle (Figure \ref{fig:per_joint_RMSE}). At the ankle, the MAJIC filter had a smaller median error than both EKF and Magnetometer On filters, but larger than the Magnetometer Off filter.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{Figure_3.pdf}
+    \caption{Median 3D joint angle RMSE per joint for each method. Methods which are significantly different from the best performing method at each joint are marked with an asterisk.}
+    \label{fig:per_joint_RMSE}
+\end{figure}
+
+Correlation between joint angles estimated from optical motion capture and joint angles estimated from IMUs was generally high across joints, with the hip joint in particular showing strong agreement for all four methods (all above 0.93, Table    \ref{tab:pearson_correlation_bold}). The MAJIC filter achieved the highest mean correlation for the hip (0.96) and was tied for the highest mean correlation at the lumbar joint (0.89). Conversely, the Magnetometer Off filter demonstrated the strongest correlations for the distal joints, with higher correlations than all other methods at the knee (0.97) and ankle (0.96). The ankle joint proved to be the most challenging joint, with the EKF showing the poorest correlation by a large margin (0.62).
+
+\begin{table}[H]
+\centering
+\caption{Pearson's Correlation (Mean $\pm$ 95\% CI) by Joint and Method}
+\label{tab:pearson_correlation_bold}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Joint} & \textbf{EKF} & \textbf{Mag Off} & \textbf{Mag On} & \textbf{MAJIC} \\
+\midrule
+\textbf{Lumbar} & $0.89 \pm 0.03$ & $0.84 \pm 0.04$ & $0.89 \pm 0.02$ & $0.89 \pm 0.02$ \\
+\textbf{Hip}    & $0.97 \pm 0.01$ & $0.94 \pm 0.02$ & $0.96 \pm 0.01$ & $0.96 \pm 0.01$ \\
+\textbf{Knee}   & $0.91 \pm 0.02$ & $0.97 \pm 0.01$ & $0.93 \pm 0.02$ & $0.93 \pm 0.02$ \\
+\textbf{Ankle}  & $0.62 \pm 0.04$ & $0.96 \pm 0.01$ & $0.72 \pm 0.03$ & $0.76 \pm 0.03$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The distribution of underlying sensor readings, and observability, of the evaluation dataset depended on sensor placement. The mean and standard deviation of magnetic field both increased for more distal sensors, ranging from 0.90 $\pm$ 0.10 $\mu T$ at the pelvis to 1.21 $\pm$ 0.74 $\mu T$ at the foot (see Figure \ref{fig:imu_reading_dist}). Similarly, the mean and standard deviation of acceleration also increased for more distal sensors, ranging from 9.94 $\pm$ 1.59 $\frac{m}{s^2}$ at the torso to 12.37 $\pm$ 5.84 $\frac{m}{s^2}$ at the foot (see Figure \ref{fig:imu_reading_dist}). The observability at the joints showed a similar distribution, with the lumbar joint showing the smallest median observability and inter-quartile range and the ankle showing the largest (see Figure \ref{fig:observability_dist}). Median observability estimates for all segments fell below the 150 $\frac{m^2}{s^5}$ threshold; however, the knee and ankle exhibited 75th percentile values that exceeded this cutoff.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{Figure_4.pdf}
+    \caption{Mean and standard deviation of magnetometer and accelerometer reading magnitudes for each segment expressed in the global frame. Ideally, magnetic north and gravity would be vectors with a constant magnitude with no standard deviation at all segments. Both mean and standard deviation for all sensors increases in the more distal segments.}
+    \label{fig:imu_reading_dist}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{Figure_5.pdf}
+    \caption{Median and inter-quartile range of observability for each joint, calculated from each segment. The applied threshold value of 150 is visualized as a red line.}
+    \label{fig:observability_dist}
+\end{figure}
+
+
+\section{Discussion}
+
+Our proposed MAJIC filter produced more accurate and consistent joint-angle estimates than competing IMU-based methods on diverse ambulation tasks, as indicated by lower median RMSE and smaller inter-quartile ranges \citep{sabatini_estimating_2011, weygers_drift-free_2020, madgwick_estimation_2011, mahony_nonlinear_2008}. These improvements stem from addressing the distortion error present in global methods, and drift error present in magnetometer-free relative methods. Furthermore, our publicly available code allows researchers to easily implement the proposed method in a variety of applications.
+
+The MAJIC filter had consistently smaller RMSE than global methods---including the reported extended Kalman filter and two complementary filters---by adapting core assumptions regarding magnetic fields and gravity (see Supplementary Figure \ref{fig:all_methods}). This difference in accuracy was most pronounced at the ankle joint. Large variance in the foot's magnetic field and acceleration readings violates standard assumptions of a constant magnetic field and gravitational acceleration, leading to significant errors in global methods. Instead of referencing a static global field, the MAJIC filter compares the foot's magnetic field to that of the tibia, which is subject to similar environmental distortions. Similarly, rather than assuming a static gravity vector, the filter enforces dynamic consistency of accelerations at the joint center to account for linear acceleration variance. By shifting from global to local references, the MAJIC filter mitigates assumption violations and halves the error observed in global methods at the ankle.
+
+The distribution of the underlying sensor data also explains the differences in accuracy between the MAJIC filter and the magnetometer-free relative method. At the hip and lumbar joints, the magnetometer-free method showed large RMSE despite a high correlation coefficient, indicating a slowly increasing drift error. This drift stems from the low variance in pelvis and torso acceleration (see Figure \ref{fig:imu_reading_dist}). With small variance in acceleration, the joint observability---the metric for determining whether a relative orientation can be constructed from acceleration alone---is greatly reduced, indicating another sensor is necessary to disambiguate the relative orientation and constrain drift. The MAJIC filter's adaptive inclusion of the magnetometer resulted in a higher correlation and a smaller RMSE, which support a lower drift error. At the ankle, where observability and magnetic distortion are both high, the magnetometer-free method performed best by leveraging the rich acceleration signal and entirely sidestepping error due to distortion. Both the magnetometer-on and MAJIC filter showed higher errors, though the MAJIC filter’s adaptive magnetometer usage provided a noticeable improvement over the naive magnetometer counterpart. Furthermore, while the MAJIC filter had worse performance than the magnetometer-free filter at the ankle, it performed as well or better at the other joints, and had a smaller range in RMSE across joints.
+
+For practitioners who want to implement MAJIC filters in their devices or studies, there are several important things to keep in mind. First, the MAJIC filter is designed to balance two types of error: magnetic distortion error and drift error. This balance is crucial when the distribution of sensor data is unknown, as in long-term data collections. When the distribution is known in advance, the use of magnetometers should be tailored to the specific capture. If the joint is known to have large changes in acceleration, or if large magnetic distortions are known to be present, excluding the magnetometer may yield higher accuracy. Second, the MAJIC filter needs offset estimates from the IMUs to the joint centers to compute the acceleration at the joint center. We estimated the offsets from optical motion capture, though these offsets can be estimated from IMU sensor data alone using optimization if the motion used for calibration contains sufficient excitation of all joint axes \citep{seel_joint_2012}. Finally, our approach to adaptive magnetometer filtering can be used in tandem with methods that exclude the magnetometer if there is large variance over time to further limit the impact of magnetic distortion \citep{vitali_robust_2021,laidig_vqf_2023}.
+
+There are many opportunities to continue improving and further characterizing the accuracy of the current method. One such opportunity is integrating advances identified in robotics and aerospace research to model magnetic field distortion. For example, the use of magnetometer arrays on a segment, inspired by drones and robotic platforms, could lead to better models of local magnetic field gradients and improve estimates of the magnetic field at the joint center \citep{accomando_drone_2024, edridge_position_2025, su_amagposenet_2023}. Another opportunity is to build upon existing work that uses joint axes, and other biomechanical constraints, as sensors \citep{potter_error-state_2021}. Incorporating biomechanical constraints into the MAJIC relative filter structure may improve accuracy. Finally, while a strong correlation exists between error in sensor fusion and error in inverse kinematics angle estimates, the direct relationship between improvements from this sensor fusion structure and the accuracy of joint angles from inverse kinematics with a musculoskeletal model remains to be fully characterized \citep{al_borno_opensense_2022}.
+
+\section{Conclusion}
+
+The MAJIC filter offers an improvement in accuracy and consistency across a variety of ambulation tasks compared to standard extended Kalman filter and magnetometer-free approaches. By replacing assumptions regarding the global magnetic field and acceleration with more dynamically consistent assumptions about local references, this method bridges the gap between drift-prone and disturbance-prone algorithms. We anticipate that the increased fidelity in estimating joint angles, along with an open-source implementation, will enable more reliable analysis of human motion outside of the laboratory environment.
+
+\section{CRediT authorship contribution statement}
+\textbf{Six Skov}: Conceptualization, Data curation, Formal analysis, Investigation, Methodology, Software, Validation, Visualization, Writing – original draft, Writing – review and editing
+
+\noindent\textbf{Keenon Werling}: Conceptualization, Investigation, Software, Writing – original draft
+
+\noindent\textbf{Johanna O'Day}: Writing – review and editing
+
+\noindent\textbf{Jennifer Hicks}: Writing – review and editing
+
+\noindent\textbf{C. Karen Liu}: Writing – review and editing, Supervision
+
+\noindent\textbf{Scott Delp}: Writing – review and editing, Supervision, Funding Acquisition
+
+\noindent
+\section{Declaration of Competing Interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section{Acknowledgments}
+This work was supported by funding from the Wu Tsai Human Performance Alliance, the Stanford Bio-X Bowes Graduate Fellowship, the Ford Foundation Pre-Doctoral Fellowship, and the National Institute of Health (R01 Grant Number LM014154-03 and P41 Grant Number 1P41EB027060).
+
+
+\section{Supplementary Figures}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{Supplementary_Figure_6.pdf}
+    \caption{Median and quartiles for additional tested methods, including 2 Complementary filters (\citet{mahony_nonlinear_2008} and \citet{madgwick_estimation_2011}) and the MAJIC filter without the projection of the acceleration. Statistically significant differences of each method compared to the MAJIC filter are marked with an asterisk.}
+    \label{fig:all_methods}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\linewidth]{Supplementary_Figure_7.pdf}
+    \caption{Median 3D joint angle RMSE per joint for each method presented. Methods which are significantly different from the MAJIC filter are marked with an asterisk.}
+    \label{fig:per_joint_RMSE_box_plot}
+\end{figure}
+
+% \bibliography{imu_paper_refs}
+
+\begin{thebibliography}{35}
+\expandafter\ifx\csname natexlab\endcsname\relax\def\natexlab#1{#1}\fi
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\path}[1]{#1}
+\providecommand{\DOIprefix}{doi:}
+\providecommand{\ArXivprefix}{arXiv:}
+\providecommand{\URLprefix}{URL: }
+\providecommand{\Pubmedprefix}{pmid:}
+\providecommand{\doi}[1]{\href{http://dx.doi.org/#1}{\path{#1}}}
+\providecommand{\Pubmed}[1]{\href{pmid:#1}{\path{#1}}}
+\providecommand{\bibinfo}[2]{#2}
+\ifx\xfnm\relax \def\xfnm[#1]{\unskip,\space#1}\fi
+%Type = Article
+\bibitem[{Accomando and Florio(2024)}]{accomando_drone_2024}
+\bibinfo{author}{Accomando, F.}, \bibinfo{author}{Florio, G.}, \bibinfo{year}{2024}.
+\newblock \bibinfo{title}{Drone {Borne} {Magnetic} {Gradiometry} in {Archaeological} {Applications}}.
+\newblock \bibinfo{journal}{Sensors (Basel, Switzerland)} \bibinfo{volume}{24}, \bibinfo{pages}{4270}.
+\newblock \URLprefix \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC11244537/}, \DOIprefix\doi{10.3390/s24134270}.
+%Type = Article
+\bibitem[{Al~Borno et~al.(2022)Al~Borno, O’Day, Ibarra, Dunne, Seth, Habib, Ong, Hicks, Uhlrich and Delp}]{al_borno_opensense_2022}
+\bibinfo{author}{Al~Borno, M.}, \bibinfo{author}{O’Day, J.}, \bibinfo{author}{Ibarra, V.}, \bibinfo{author}{Dunne, J.}, \bibinfo{author}{Seth, A.}, \bibinfo{author}{Habib, A.}, \bibinfo{author}{Ong, C.}, \bibinfo{author}{Hicks, J.}, \bibinfo{author}{Uhlrich, S.}, \bibinfo{author}{Delp, S.}, \bibinfo{year}{2022}.
+\newblock \bibinfo{title}{{OpenSense}: {An} open-source toolbox for inertial-measurement-unit-based measurement of lower extremity kinematics over long durations}.
+\newblock \bibinfo{journal}{Journal of NeuroEngineering and Rehabilitation} \bibinfo{volume}{19}, \bibinfo{pages}{22}.
+\newblock \URLprefix \url{https://doi.org/10.1186/s12984-022-01001-x}, \DOIprefix\doi{10.1186/s12984-022-01001-x}.
+%Type = Article
+\bibitem[{Arlotti et~al.(2022)Arlotti, Carroll, Afifi, Talegaonkar, Albuquerque, V, Ball, Chander and Petway}]{arlotti_benefits_2022}
+\bibinfo{author}{Arlotti, J.S.}, \bibinfo{author}{Carroll, W.O.}, \bibinfo{author}{Afifi, Y.}, \bibinfo{author}{Talegaonkar, P.}, \bibinfo{author}{Albuquerque, L.}, \bibinfo{author}{V, R.F.B.}, \bibinfo{author}{Ball, J.E.}, \bibinfo{author}{Chander, H.}, \bibinfo{author}{Petway, A.}, \bibinfo{year}{2022}.
+\newblock \bibinfo{title}{Benefits of {IMU}-based {Wearables} in {Sports} {Medicine}: {Narrative} {Review}}.
+\newblock \bibinfo{journal}{International Journal of Kinesiology and Sports Science} \bibinfo{volume}{10}, \bibinfo{pages}{36--43}.
+\newblock \URLprefix \url{https://journals.aiac.org.au/index.php/IJKSS/article/view/7171}, \DOIprefix\doi{10.7575/aiac.ijkss.v.10n.1p.36}.
+%Type = Article
+\bibitem[{Bonanno et~al.(2025)Bonanno, Ielo, Pasquale, Celesti, Nunzio, Quartarone and Calabrò}]{bonanno_use_2025}
+\bibinfo{author}{Bonanno, M.}, \bibinfo{author}{Ielo, A.}, \bibinfo{author}{Pasquale, P.D.}, \bibinfo{author}{Celesti, A.}, \bibinfo{author}{Nunzio, A.M.D.}, \bibinfo{author}{Quartarone, A.}, \bibinfo{author}{Calabrò, R.S.}, \bibinfo{year}{2025}.
+\newblock \bibinfo{title}{Use of {Wearable} {Sensors} to {Assess} {Fall} {Risk} in {Neurological} {Disorders}: {Systematic} {Review}}.
+\newblock \bibinfo{journal}{JMIR mHealth and uHealth} \bibinfo{volume}{13}, \bibinfo{pages}{e67265}.
+\newblock \URLprefix \url{https://mhealth.jmir.org/2025/1/e67265}, \DOIprefix\doi{10.2196/67265}.
+%Type = Article
+\bibitem[{Capecci et~al.(2023)Capecci, Cima, Barbini, Mantoan, Sernissi, Lai, Fava, Tagliapietra, Ascari, Izzo, Leombruni, Casoli, Hibel and Ceravolo}]{capecci_telerehabilitation_2023}
+\bibinfo{author}{Capecci, M.}, \bibinfo{author}{Cima, R.}, \bibinfo{author}{Barbini, F.A.}, \bibinfo{author}{Mantoan, A.}, \bibinfo{author}{Sernissi, F.}, \bibinfo{author}{Lai, S.}, \bibinfo{author}{Fava, R.}, \bibinfo{author}{Tagliapietra, L.}, \bibinfo{author}{Ascari, L.}, \bibinfo{author}{Izzo, R.N.}, \bibinfo{author}{Leombruni, M.E.}, \bibinfo{author}{Casoli, P.}, \bibinfo{author}{Hibel, M.}, \bibinfo{author}{Ceravolo, M.G.}, \bibinfo{year}{2023}.
+\newblock \bibinfo{title}{Telerehabilitation with {ARC} {Intellicare} to {Cope} with {Motor} and {Respiratory} {Disabilities}: {Results} about the {Process}, {Usability}, and {Clinical} {Effect} of the “{Ricominciare}” {Pilot} {Study}}.
+\newblock \bibinfo{journal}{Sensors} \bibinfo{volume}{23}, \bibinfo{pages}{7238}.
+\newblock \URLprefix \url{https://www.mdpi.com/1424-8220/23/16/7238}, \DOIprefix\doi{10.3390/s23167238}.
+%Type = Article
+\bibitem[{Cereatti et~al.(2024)Cereatti, Gurchiek, Mündermann, Fantozzi, Horak, Delp and Aminian}]{cereatti_isb_2024}
+\bibinfo{author}{Cereatti, A.}, \bibinfo{author}{Gurchiek, R.}, \bibinfo{author}{Mündermann, A.}, \bibinfo{author}{Fantozzi, S.}, \bibinfo{author}{Horak, F.}, \bibinfo{author}{Delp, S.}, \bibinfo{author}{Aminian, K.}, \bibinfo{year}{2024}.
+\newblock \bibinfo{title}{{ISB} recommendations on the definition, estimation, and reporting of joint kinematics in human motion analysis applications using wearable inertial measurement technology}.
+\newblock \bibinfo{journal}{Journal of Biomechanics} \bibinfo{volume}{173}, \bibinfo{pages}{112225}.
+\newblock \URLprefix \url{https://www.sciencedirect.com/science/article/pii/S0021929024003038}, \DOIprefix\doi{10.1016/j.jbiomech.2024.112225}.
+%Type = Article
+\bibitem[{Dejnabadi et~al.(2005)Dejnabadi, Jolles and Aminian}]{dejnabadi_new_2005}
+\bibinfo{author}{Dejnabadi, H.}, \bibinfo{author}{Jolles, B.}, \bibinfo{author}{Aminian, K.}, \bibinfo{year}{2005}.
+\newblock \bibinfo{title}{A new approach to accurate measurement of uniaxial joint angles based on a combination of accelerometers and gyroscopes}.
+\newblock \bibinfo{journal}{IEEE Transactions on Biomedical Engineering} \bibinfo{volume}{52}, \bibinfo{pages}{1478--1484}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/1463337/?arnumber=1463337}, \DOIprefix\doi{10.1109/TBME.2005.851475}.
+%Type = Article
+\bibitem[{Edridge and Kok(2025)}]{edridge_position_2025}
+\bibinfo{author}{Edridge, T.}, \bibinfo{author}{Kok, M.}, \bibinfo{year}{2025}.
+\newblock \bibinfo{title}{Position and {Orientation} {Estimation} {Uncertainty} {Using} {Magnetometer} {Arrays} for {Indoor} {Localization}}.
+\newblock \bibinfo{journal}{IEEE Journal of Indoor and Seamless Positioning and Navigation} \bibinfo{volume}{3}, \bibinfo{pages}{152--164}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/10989651}, \DOIprefix\doi{10.1109/JISPIN.2025.3567258}.
+%Type = Article
+\bibitem[{Fang et~al.(2023)Fang, Woodford, Senanayake and Ackland}]{fang_conversion_2023}
+\bibinfo{author}{Fang, Z.}, \bibinfo{author}{Woodford, S.}, \bibinfo{author}{Senanayake, D.}, \bibinfo{author}{Ackland, D.}, \bibinfo{year}{2023}.
+\newblock \bibinfo{title}{Conversion of {Upper}-{Limb} {Inertial} {Measurement} {Unit} {Data} to {Joint} {Angles}: {A} {Systematic} {Review}}.
+\newblock \bibinfo{journal}{Sensors} \bibinfo{volume}{23}, \bibinfo{pages}{6535}.
+\newblock \URLprefix \url{https://www.mdpi.com/1424-8220/23/14/6535}, \DOIprefix\doi{10.3390/s23146535}.
+%Type = Article
+\bibitem[{Hanley et~al.(2021)Hanley, Oliveira, Zhang, Kim, Wei and Bretl}]{hanley_impact_2021}
+\bibinfo{author}{Hanley, D.}, \bibinfo{author}{Oliveira, A.S.D.d.}, \bibinfo{author}{Zhang, X.}, \bibinfo{author}{Kim, D.H.}, \bibinfo{author}{Wei, Y.}, \bibinfo{author}{Bretl, T.}, \bibinfo{year}{2021}.
+\newblock \bibinfo{title}{The {Impact} of {Height} on {Indoor} {Positioning} {With} {Magnetic} {Fields}}.
+\newblock \bibinfo{journal}{IEEE Transactions on Instrumentation and Measurement} \bibinfo{volume}{70}, \bibinfo{pages}{1--19}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/9354181}, \DOIprefix\doi{10.1109/TIM.2021.3059317}.
+%Type = Article
+\bibitem[{Kok et~al.(2022)Kok, Eckhoff, Weygers and Seel}]{kok_observability_2022}
+\bibinfo{author}{Kok, M.}, \bibinfo{author}{Eckhoff, K.}, \bibinfo{author}{Weygers, I.}, \bibinfo{author}{Seel, T.}, \bibinfo{year}{2022}.
+\newblock \bibinfo{title}{Observability of the relative motion from inertial data in kinematic chains}.
+\newblock \bibinfo{journal}{Control Engineering Practice} \bibinfo{volume}{125}, \bibinfo{pages}{105206}.
+\newblock \URLprefix \url{https://www.sciencedirect.com/science/article/pii/S0967066122000892}, \DOIprefix\doi{10.1016/j.conengprac.2022.105206}.
+%Type = Article
+\bibitem[{Kok et~al.(2017)Kok, Hol and Schön}]{kok_using_2017}
+\bibinfo{author}{Kok, M.}, \bibinfo{author}{Hol, J.D.}, \bibinfo{author}{Schön, T.B.}, \bibinfo{year}{2017}.
+\newblock \bibinfo{title}{Using {Inertial} {Sensors} for {Position} and {Orientation} {Estimation}}.
+\newblock \bibinfo{journal}{Foundations and Trends® in Signal Processing} \bibinfo{volume}{11}, \bibinfo{pages}{1--153}.
+\newblock \URLprefix \url{https://www.nowpublishers.com/article/Details/SIG-094}, \DOIprefix\doi{10.1561/2000000094}.
+%Type = Article
+\bibitem[{Laidig and Seel(2023)}]{laidig_vqf_2023}
+\bibinfo{author}{Laidig, D.}, \bibinfo{author}{Seel, T.}, \bibinfo{year}{2023}.
+\newblock \bibinfo{title}{{VQF}: {Highly} {Accurate} {IMU} {Orientation} {Estimation} with {Bias} {Estimation} and {Magnetic} {Disturbance} {Rejection}}.
+\newblock \bibinfo{journal}{Information Fusion} \bibinfo{volume}{91}, \bibinfo{pages}{187--204}.
+\newblock \URLprefix \url{http://arxiv.org/abs/2203.17024}, \DOIprefix\doi{10.1016/j.inffus.2022.10.014}.
+%Type = Article
+\bibitem[{Li et~al.(2015)Li, Cui, Tian, Shu, Wang, Tian, Yang, Wei and Ren}]{li_flexible_2015}
+\bibinfo{author}{Li, C.}, \bibinfo{author}{Cui, Y.-L.}, \bibinfo{author}{Tian, G.-L.}, \bibinfo{author}{Shu, Y.}, \bibinfo{author}{Wang, X.-F.}, \bibinfo{author}{Tian, H.}, \bibinfo{author}{Yang, Y.}, \bibinfo{author}{Wei, F.}, \bibinfo{author}{Ren, T.-L.}, \bibinfo{year}{2015}.
+\newblock \bibinfo{title}{Flexible {CNT}-array double helices {Strain} {Sensor} with high stretchability for {Motion} {Capture}}.
+\newblock \bibinfo{journal}{Scientific Reports} \bibinfo{volume}{5}, \bibinfo{pages}{15554}.
+\newblock \URLprefix \url{https://www.nature.com/articles/srep15554}, \DOIprefix\doi{10.1038/srep15554}.
+%Type = Inproceedings
+\bibitem[{Madgwick et~al.(2011)Madgwick, Harrison and Vaidyanathan}]{madgwick_estimation_2011}
+\bibinfo{author}{Madgwick, S.O.H.}, \bibinfo{author}{Harrison, A.J.L.}, \bibinfo{author}{Vaidyanathan, R.}, \bibinfo{year}{2011}.
+\newblock \bibinfo{title}{Estimation of {IMU} and {MARG} orientation using a gradient descent algorithm}, in: \bibinfo{booktitle}{2011 {IEEE} {International} {Conference} on {Rehabilitation} {Robotics}}, pp. \bibinfo{pages}{1--7}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/abstract/document/5975346?casa_token=o9kJ9dlpYswAAAAA:nKKGyyKgY37R3IG8lDUvYhvnU1-1Xv5Nh3NbC9Z3b2FD5sPLeld-En6rluy4M58ZLsYVmAs}, \DOIprefix\doi{10.1109/ICORR.2011.5975346}. 
+%Type = Article
+\bibitem[{Mahony et~al.(2008)Mahony, Hamel and Pflimlin}]{mahony_nonlinear_2008}
+\bibinfo{author}{Mahony, R.}, \bibinfo{author}{Hamel, T.}, \bibinfo{author}{Pflimlin, J.M.}, \bibinfo{year}{2008}.
+\newblock \bibinfo{title}{Nonlinear {Complementary} {Filters} on the {Special} {Orthogonal} {Group}}.
+\newblock \bibinfo{journal}{IEEE Transactions on Automatic Control} \bibinfo{volume}{53}, \bibinfo{pages}{1203--1218}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/abstract/document/4608934?casa_token=yKNHJKFFEJEAAAAA:XiSQvFbYBawigkDK5UK9qP8N8w0KjQKZWMjGlPcCI3bYQsCQEC5quJMFi5ijpLVPRr74kEw}, \DOIprefix\doi{10.1109/TAC.2008.923738}.
+%Type = Article
+\bibitem[{Marcianò et~al.(2025)Marcianò, Cereatti, Bertuletti, Bonci, Alcock, Gazit, Ireson, Bevilacqua, Mazzà, Ciravegna, Del~Din, Hausdorff, Ifrim, Caulfield and Caruso}]{marciano_discriminating_2025}
+\bibinfo{author}{Marcianò, V.}, \bibinfo{author}{Cereatti, A.}, \bibinfo{author}{Bertuletti, S.}, \bibinfo{author}{Bonci, T.}, \bibinfo{author}{Alcock, L.}, \bibinfo{author}{Gazit, E.}, \bibinfo{author}{Ireson, N.}, \bibinfo{author}{Bevilacqua, A.}, \bibinfo{author}{Mazzà, C.}, \bibinfo{author}{Ciravegna, F.}, \bibinfo{author}{Del~Din, S.}, \bibinfo{author}{Hausdorff, J.M.}, \bibinfo{author}{Ifrim, G.}, \bibinfo{author}{Caulfield, B.}, \bibinfo{author}{Caruso, M.}, \bibinfo{year}{2025}.
+\newblock \bibinfo{title}{Discriminating {Between} {Indoor} and {Outdoor} {Environments} {During} {Daily} {Living} {Activities} {Using} {Local} {Magnetic} {Field} {Characteristics} and {Machine} {Learning} {Techniques}}.
+\newblock \bibinfo{journal}{IEEE Sensors Journal} \bibinfo{volume}{25}, \bibinfo{pages}{1507--1515}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/10753431}, \DOIprefix\doi{10.1109/JSEN.2024.3490253}.
+%Type = Incollection
+\bibitem[{Mishra and Kiourti(2021)}]{mishra_wearable_2021}
+\bibinfo{author}{Mishra, V.}, \bibinfo{author}{Kiourti, A.}, \bibinfo{year}{2021}.
+\newblock \bibinfo{title}{Wearable {Sensors} for {Motion} {Capture}}, in: \bibinfo{booktitle}{Antenna and {Sensor} {Technologies} in {Modern} {Medical} {Applications}}. \bibinfo{publisher}{John Wiley \& Sons, Ltd}, pp. \bibinfo{pages}{43--90}.
+\newblock \URLprefix \url{https://onlinelibrary.wiley.com/doi/abs/10.1002/9781119683285.ch3}, \DOIprefix\doi{10.1002/9781119683285.ch3}.
+%Type = Article
+\bibitem[{Oh et~al.(2025)Oh, Cho and Kim}]{oh_performance_2025}
+\bibinfo{author}{Oh, J.}, \bibinfo{author}{Cho, G.Y.}, \bibinfo{author}{Kim, H.}, \bibinfo{year}{2025}.
+\newblock \bibinfo{title}{Performance {Analysis} of {Wearable} {Robotic} {Exoskeleton} in {Construction} {Tasks}: {Productivity} and {Motion} {Stability} {Assessment}}.
+\newblock \bibinfo{journal}{Applied Sciences} \bibinfo{volume}{15}, \bibinfo{pages}{3808}.
+\newblock \URLprefix \url{https://www.mdpi.com/2076-3417/15/7/3808}, \DOIprefix\doi{10.3390/app15073808}. 
+%Type = Article
+\bibitem[{Ouyang and Abed-Meraim(2022)}]{ouyang_analysis_2022}
+\bibinfo{author}{Ouyang, G.}, \bibinfo{author}{Abed-Meraim, K.}, \bibinfo{year}{2022}.
+\newblock \bibinfo{title}{Analysis of {Magnetic} {Field} {Measurements} for {Indoor} {Positioning}}.
+\newblock \bibinfo{journal}{Sensors (Basel, Switzerland)} \bibinfo{volume}{22}, \bibinfo{pages}{4014}.
+\newblock \URLprefix \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC9183029/}, \DOIprefix\doi{10.3390/s22114014}.
+%Type = Article
+\bibitem[{Picerno(2017)}]{picerno_25_2017}
+\bibinfo{author}{Picerno, P.}, \bibinfo{year}{2017}.
+\newblock \bibinfo{title}{25 years of lower limb joint kinematics by using inertial and magnetic sensors: {A} review of methodological approaches}.
+\newblock \bibinfo{journal}{Gait \& Posture} \bibinfo{volume}{51}, \bibinfo{pages}{239--246}.
+\newblock \URLprefix \url{https://www.sciencedirect.com/science/article/pii/S0966636216306373}, \DOIprefix\doi{10.1016/j.gaitpost.2016.11.008}.
+%Type = Article
+\bibitem[{Porciuncula et~al.(2018)Porciuncula, Roto, Kumar, Davis, Roy, Walsh and Awad}]{porciuncula_wearable_2018}
+\bibinfo{author}{Porciuncula, F.}, \bibinfo{author}{Roto, A.V.}, \bibinfo{author}{Kumar, D.}, \bibinfo{author}{Davis, I.}, \bibinfo{author}{Roy, S.}, \bibinfo{author}{Walsh, C.J.}, \bibinfo{author}{Awad, L.N.}, \bibinfo{year}{2018}.
+\newblock \bibinfo{title}{Wearable {Movement} {Sensors} for {Rehabilitation}: {A} {Focused} {Review} of {Technological} and {Clinical} {Advances}}.
+\newblock \bibinfo{journal}{PM \& R : the journal of injury, function, and rehabilitation} \bibinfo{volume}{10}, \bibinfo{pages}{S220--S232}.
+\newblock \URLprefix \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC6700726/}, \DOIprefix\doi{10.1016/j.pmrj.2018.06.013}.
+%Type = Article
+\bibitem[{Potter et~al.(2021)Potter, Cain, Ojeda, Gurchiek, McGinnis and Perkins}]{potter_error-state_2021}
+\bibinfo{author}{Potter, M.V.}, \bibinfo{author}{Cain, S.M.}, \bibinfo{author}{Ojeda, L.V.}, \bibinfo{author}{Gurchiek, R.D.}, \bibinfo{author}{McGinnis, R.S.}, \bibinfo{author}{Perkins, N.C.}, \bibinfo{year}{2021}.
+\newblock \bibinfo{title}{Error-state {Kalman} filter for lower-limb kinematic estimation: {Evaluation} on a 3-body model}.
+\newblock \bibinfo{journal}{PLOS ONE} \bibinfo{volume}{16}, \bibinfo{pages}{e0249577}.
+\newblock \URLprefix \url{https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0249577}, \DOIprefix\doi{10.1371/journal.pone.0249577}. 
+%Type = Article
+\bibitem[{Sabatini(2011)}]{sabatini_estimating_2011}
+\bibinfo{author}{Sabatini, A.M.}, \bibinfo{year}{2011}.
+\newblock \bibinfo{title}{Estimating {Three}-{Dimensional} {Orientation} of {Human} {Body} {Parts} by {Inertial}/{Magnetic} {Sensing}}.
+\newblock \bibinfo{journal}{Sensors} \bibinfo{volume}{11}, \bibinfo{pages}{1489--1525}.
+\newblock \URLprefix \url{https://www.mdpi.com/1424-8220/11/2/1489}, \DOIprefix\doi{10.3390/s110201489}. 
+%Type = Inproceedings
+\bibitem[{Seel et~al.(2012)Seel, Schauer and Raisch}]{seel_joint_2012}
+\bibinfo{author}{Seel, T.}, \bibinfo{author}{Schauer, T.}, \bibinfo{author}{Raisch, J.}, \bibinfo{year}{2012}.
+\newblock \bibinfo{title}{Joint axis and position estimation from inertial measurement data by exploiting kinematic constraints}, in: \bibinfo{booktitle}{2012 {IEEE} {International} {Conference} on {Control} {Applications}}, pp. \bibinfo{pages}{45--49}.
+\newblock \DOIprefix\doi{10.1109/CCA.2012.6402423}.
+%Type = Inproceedings
+\bibitem[{Shin et~al.(2024)Shin, Kim, Halilaj and Black}]{shin_wham_2024}
+\bibinfo{author}{Shin, S.}, \bibinfo{author}{Kim, J.}, \bibinfo{author}{Halilaj, E.}, \bibinfo{author}{Black, M.J.}, \bibinfo{year}{2024}.
+\newblock \bibinfo{title}{{WHAM}: {Reconstructing} {World}-grounded {Humans} with {Accurate} {3D} {Motion}}, pp. \bibinfo{pages}{2070--2080}.
+\newblock \URLprefix \url{https://openaccess.thecvf.com/content/CVPR2024/html/Shin_WHAM_Reconstructing_World-grounded_Humans_with_Accurate_3D_Motion_CVPR_2024_paper.html}.
+%Type = Article
+\bibitem[{Su et~al.(2023)Su, Yuan, Xu, Gao, Yang and Ren}]{su_amagposenet_2023}
+\bibinfo{author}{Su, S.}, \bibinfo{author}{Yuan, S.}, \bibinfo{author}{Xu, M.}, \bibinfo{author}{Gao, H.}, \bibinfo{author}{Yang, X.}, \bibinfo{author}{Ren, H.}, \bibinfo{year}{2023}.
+\newblock \bibinfo{title}{{AMagPoseNet}: {Real}-{Time} {Six}-{DoF} {Magnet} {Pose} {Estimation} by {Dual}-{Domain} {Few}-{Shot} {Learning} {From} {Prior} {Model}}.
+\newblock \bibinfo{journal}{IEEE Transactions on Industrial Informatics} \bibinfo{volume}{19}, \bibinfo{pages}{9722--9732}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/10005853}, \DOIprefix\doi{10.1109/TII.2022.3233675}.
+%Type = Article
+\bibitem[{Subramaniam et~al.(2022)Subramaniam, Faisal and Deen}]{subramaniam_wearable_2022}
+\bibinfo{author}{Subramaniam, S.}, \bibinfo{author}{Faisal, A.I.}, \bibinfo{author}{Deen, M.J.}, \bibinfo{year}{2022}.
+\newblock \bibinfo{title}{Wearable {Sensor} {Systems} for {Fall} {Risk} {Assessment}: {A} {Review}}.
+\newblock \bibinfo{journal}{Frontiers in Digital Health} \bibinfo{volume}{4}.
+\newblock \URLprefix \url{https://www.frontiersin.org/journals/digital-health/articles/10.3389/fdgth.2022.921506/full}, \DOIprefix\doi{10.3389/fdgth.2022.921506}.
+%Type = Article
+\bibitem[{Uhlrich et~al.(2023)Uhlrich, Falisse, Kidzinski, Muccini, Ko, Chaudhari, Hicks and Delp}]{uhlrich_opencap_2023}
+\bibinfo{author}{Uhlrich, S.D.}, \bibinfo{author}{Falisse, A.}, \bibinfo{author}{Kidzinski, L.}, \bibinfo{author}{Muccini, J.}, \bibinfo{author}{Ko, M.}, \bibinfo{author}{Chaudhari, A.S.}, \bibinfo{author}{Hicks, J.L.}, \bibinfo{author}{Delp, S.L.}, \bibinfo{year}{2023}.
+\newblock \bibinfo{title}{{OpenCap}: {Human} movement dynamics from smartphone videos}.
+\newblock \bibinfo{journal}{PLOS Computational Biology} \bibinfo{volume}{19}, \bibinfo{pages}{e1011462}.
+\newblock \URLprefix \url{https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011462}, \DOIprefix\doi{10.1371/journal.pcbi.1011462}.
+%Type = Article
+\bibitem[{Vitali et~al.(2021)Vitali, McGinnis and Perkins}]{vitali_robust_2021}
+\bibinfo{author}{Vitali, R.V.}, \bibinfo{author}{McGinnis, R.S.}, \bibinfo{author}{Perkins, N.C.}, \bibinfo{year}{2021}.
+\newblock \bibinfo{title}{Robust {Error}-{State} {Kalman} {Filter} for {Estimating} {IMU} {Orientation}}.
+\newblock \bibinfo{journal}{IEEE Sensors Journal} \bibinfo{volume}{21}, \bibinfo{pages}{3561--3569}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/9206131/?arnumber=9206131}, \DOIprefix\doi{10.1109/JSEN.2020.3026895}.
+%Type = Article
+\bibitem[{de~Vries et~al.(2009)de~Vries, Veeger, Baten and van~der Helm}]{de_vries_magnetic_2009}
+\bibinfo{author}{de~Vries, W.H.K.}, \bibinfo{author}{Veeger, H.E.J.}, \bibinfo{author}{Baten, C.T.M.}, \bibinfo{author}{van~der Helm, F.C.T.}, \bibinfo{year}{2009}.
+\newblock \bibinfo{title}{Magnetic distortion in motion labs, implications for validating inertial magnetic sensors}.
+\newblock \bibinfo{journal}{Gait \& Posture} \bibinfo{volume}{29}, \bibinfo{pages}{535--541}.
+\newblock \URLprefix \url{https://www.sciencedirect.com/science/article/pii/S0966636208003858}, \DOIprefix\doi{10.1016/j.gaitpost.2008.12.004}.
+%Type = Article
+\bibitem[{Vélez-Guerrero et~al.(2021)Vélez-Guerrero, Callejas-Cuervo and Mazzoleni}]{velez-guerrero_design_2021}
+\bibinfo{author}{Vélez-Guerrero, M.A.}, \bibinfo{author}{Callejas-Cuervo, M.}, \bibinfo{author}{Mazzoleni, S.}, \bibinfo{year}{2021}.
+\newblock \bibinfo{title}{Design, {Development}, and {Testing} of an {Intelligent} {Wearable} {Robotic} {Exoskeleton} {Prototype} for {Upper} {Limb} {Rehabilitation}}.
+\newblock \bibinfo{journal}{Sensors (Basel, Switzerland)} \bibinfo{volume}{21}, \bibinfo{pages}{5411}.
+\newblock \URLprefix \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC8401039/}, \DOIprefix\doi{10.3390/s21165411}.
+%Type = Article
+\bibitem[{Wang et~al.()Wang, Dabral, Luvizon, Cao, Liu, Beeler and Theobalt}]{wang_ego4o_nodate}
+\bibinfo{author}{Wang, J.}, \bibinfo{author}{Dabral, R.}, \bibinfo{author}{Luvizon, D.}, \bibinfo{author}{Cao, Z.}, \bibinfo{author}{Liu, L.}, \bibinfo{author}{Beeler, T.}, \bibinfo{author}{Theobalt, C.}, .
+\newblock \bibinfo{title}{Ego4o: {Egocentric} {Human} {Motion} {Capture} and {Understanding} from {Multi}-{Modal} {Input}} .
+%Type = Article
+\bibitem[{Weizman et~al.(2022)Weizman, Tirosh, Fuss, Tan and Rutz}]{weizman_recent_2022}
+\bibinfo{author}{Weizman, Y.}, \bibinfo{author}{Tirosh, O.}, \bibinfo{author}{Fuss, F.K.}, \bibinfo{author}{Tan, A.M.}, \bibinfo{author}{Rutz, E.}, \bibinfo{year}{2022}.
+\newblock \bibinfo{title}{Recent {State} of {Wearable} {IMU} {Sensors} {Use} in {People} {Living} with {Spasticity}: {A} {Systematic} {Review}}.
+\newblock \bibinfo{journal}{Sensors} \bibinfo{volume}{22}, \bibinfo{pages}{1791}.
+\newblock \URLprefix \url{https://www.mdpi.com/1424-8220/22/5/1791}, \DOIprefix\doi{10.3390/s22051791}. 
+%Type = Article
+\bibitem[{Weygers et~al.(2020a)Weygers, Kok, De~Vroey, Verbeerst, Versteyhe, Hallez and Claeys}]{weygers_drift-free_2020}
+\bibinfo{author}{Weygers, I.}, \bibinfo{author}{Kok, M.}, \bibinfo{author}{De~Vroey, H.}, \bibinfo{author}{Verbeerst, T.}, \bibinfo{author}{Versteyhe, M.}, \bibinfo{author}{Hallez, H.}, \bibinfo{author}{Claeys, K.}, \bibinfo{year}{2020}a.
+\newblock \bibinfo{title}{Drift-{Free} {Inertial} {Sensor}-{Based} {Joint} {Kinematics} for {Long}-{Term} {Arbitrary} {Movements}}.
+\newblock \bibinfo{journal}{IEEE Sensors Journal} \bibinfo{volume}{20}, \bibinfo{pages}{7969--7979}.
+\newblock \URLprefix \url{https://ieeexplore.ieee.org/document/9044292/?arnumber=9044292}, \DOIprefix\doi{10.1109/JSEN.2020.2982459}. 
+%Type = Article
+\bibitem[{Weygers et~al.(2020b)Weygers, Kok, Konings, Hallez, De~Vroey and Claeys}]{weygers_inertial_2020}
+\bibinfo{author}{Weygers, I.}, \bibinfo{author}{Kok, M.}, \bibinfo{author}{Konings, M.}, \bibinfo{author}{Hallez, H.}, \bibinfo{author}{De~Vroey, H.}, \bibinfo{author}{Claeys, K.}, \bibinfo{year}{2020}b.
+\newblock \bibinfo{title}{Inertial {Sensor}-{Based} {Lower} {Limb} {Joint} {Kinematics}: {A} {Methodological} {Systematic} {Review}}.
+\newblock \bibinfo{journal}{Sensors} \bibinfo{volume}{20}, \bibinfo{pages}{673}.
+\newblock \URLprefix \url{https://www.mdpi.com/1424-8220/20/3/673}, \DOIprefix\doi{10.3390/s20030673}.
+\end{thebibliography}
+
+
+\end{document}
+
+

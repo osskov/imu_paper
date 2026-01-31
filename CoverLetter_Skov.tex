@@ -1,0 +1,86 @@
+\documentclass[11pt]{article}
+
+% --- Packages ---
+\usepackage[letterpaper, margin=1in, top=0.6in]{geometry} % Adjust margins for a letter
+\usepackage{graphicx} % Required for inserting logo images
+\usepackage{hyperref} % For clickable email links
+\usepackage{helvet}   % Use Helvetica (Arial-like) for the header
+\usepackage{xcolor}   % For Stanford Cardinal Red (optional)
+
+% --- Stanford Colors (Optional) ---
+\definecolor{cardinalred}{RGB}{140, 21, 21}
+
+\begin{document}
+
+% --- Letterhead Start ---
+\noindent
+% LEFT COLUMN: Seal
+\begin{minipage}[c]{0.2\textwidth} 
+    \includegraphics[width=1.5in]{SU_Seal_Red.png} 
+\end{minipage}%
+\hfill % Pushes the two blocks apart
+% RIGHT COLUMN: Name, Line, and Address
+\begin{minipage}[c]{0.75\textwidth}
+    \raggedleft % Aligns everything in this block to the right
+    
+    % University Name (Serif, Large, Red)
+    {\rmfamily\LARGE\color{cardinalred} Stanford University} \\[0.3em]
+    
+    % The Red Line (Constrained to this column width)
+    {\color{cardinalred}\rule{\linewidth}{1pt}} \\[0.5em]
+    
+    % Address Block
+    \rmfamily
+    \textbf{Six Skov} \\
+    Neuromuscular Biomechanics Lab \\
+    Clark Center, Room S320 \\
+    Stanford, CA 94305 \\
+    USA
+\end{minipage}
+% --- Letterhead End ---
+
+\vspace{1em}
+
+\noindent Wednesday, November 19, 2025
+
+\vspace{1em}
+
+\noindent Dear Editors,
+
+\vspace{1em}
+
+\noindent We are pleased to submit our original research article, ``Estimating Magnetic Field at Joint Centers Reduces Kinematic Errors in Inertial Motion Capture,'' for your consideration in the \textit{Journal of Biomechanics}.
+
+While inertial measurement units (IMUs) offer a promising avenue for capturing human motion outside the laboratory, their accuracy is frequently reduced by magnetic distortions and the high accelerations that occur during human movement. Standard sensor fusion algorithms used with IMUs often fail because they rely on global references-assuming gravity and magnetic north are constant and measurable-which are invalid assumptions during dynamic tasks in magnetically variable environments.
+
+To address the error associated with these invalid assumptions, we developed the Magnetic Field at Inertial Joint Center (MAJIC) filter. Our approach abandons global reference assumptions in favor of a dynamically consistent formulation that utilizes the common acceleration and magnetic field at the joint center. By validating this method against optical motion capture with 11 participants performing 20 minutes of ambulation, we demonstrate a smaller median root mean squared error than traditional global approaches. We believe this method, along with our open-source implementation, will be a valuable tool for biomechanists seeking high-fidelity kinematic data in real-world settings.
+
+We confirm that this work is original, has not been published elsewhere, and is not currently under consideration by another journal. All authors contributed significantly to the research and approved the final manuscript. The study was conducted with the approval of the Stanford Institutional Review Board, and the authors declare no competing interests.
+
+\noindent We suggest the following reviewers who have relevant expertise:
+
+\noindent \textbf{Prof. Ryan McGinnis} (University of Vermont, Ryan.McGinnis@uvm.edu) \\
+Expertise: Wearable and mobile technology; biomechanics.
+
+\noindent \textbf{Prof. Bjoern Eskofier} (University of Erlangen-Nuremberg, bjoern.eskofier@fau.de) \\
+Expertise: Wearable computing systems; applied machine learning.
+
+\noindent \textbf{Prof. Peter Adamczyk} (University of Wisconsin-Madison, peter.adamczyk@wisc.edu) \\
+Expertise: Wearable sensors for real-life assessment; locomotion biomechanics.
+
+\noindent \textbf{Prof. Thor Besier} (University of Auckland, t.besier@auckland.ac.nz) \\
+Expertise: Musculoskeletal models; sensor-based motion analysis; open-source tooling.
+\vspace{1em}
+
+\noindent Thank you for your time and consideration.
+
+\vspace{1em}
+
+\noindent On behalf of all authors,
+
+\noindent Six Skov \\
+PhD Candidate, Department of Mechanical Engineering \\
+Stanford University \\
+osskov@stanford.edu
+
+\end{document}
